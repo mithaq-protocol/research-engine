@@ -1,0 +1,32 @@
+services:
+  - type: web
+    name: research-engine
+    runtime: python
+    plan: free
+    buildCommand: "true"
+    startCommand: python3 -m research_engine.server
+    envVars:
+      # Brain: local open-weights need no key but need a reachable host;
+      # on Render use Databricks/Gemini/OpenAI-compatible env instead.
+      - key: RESEARCH_BRAIN_PROVIDER
+        sync: false
+      - key: OLLAMA_HOST
+        sync: false
+      - key: OLLAMA_MODEL
+        sync: false
+      - key: LLAMACPP_URL
+        sync: false
+      - key: DATABRICKS_HOST
+        sync: false
+      - key: DATABRICKS_TOKEN
+        sync: false
+      - key: DATABRICKS_MODEL
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: RESEARCH_BRAIN_URL
+        sync: false
+      - key: RESEARCH_BRAIN_KEY
+        sync: false
+      - key: RESEARCH_BRAIN_MODEL
+        sync: false
