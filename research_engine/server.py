@@ -1,4 +1,5 @@
-"""API + Arabic/English dashboard. Stdlib only. Run: python3 -m research_engine.server"""
+"""API + premium dashboard for «ميثاق للبحث Mithaq Research AI». Stdlib only.
+Run: python3 -m research_engine.server"""
 import json, os, sqlite3, threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from .engine import ResearchEngine
@@ -6,7 +7,8 @@ from . import __version__
 from . import cache as cachemod
 from .exporters import to_pdf, to_docx
 from .visuals import card_svg_charts
-from .brain import brain_status
+from .brain import brain_status, BRAIN_IDENTITY
+from . import learning
 
 DB = os.environ.get("RESEARCH_DB", os.path.join(os.path.dirname(__file__), "..", "cards.db"))
 _lock = threading.Lock()
@@ -29,39 +31,7 @@ def list_cards():
                          "ORDER BY created_at DESC LIMIT 50").fetchall()
     return [{"id": r[0], "question": r[1], "confidence": r[2], "created_at": r[3]} for r in rows]
 
-DASHBOARD = """<!DOCTYPE html><html lang="ar" dir="rtl"><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>محرك البحث المؤسسي | Research Engine</title>
-<style>body{font-family:system-ui;background:#0b1220;color:#e8eef7;margin:0}
-main{max-width:900px;margin:auto;padding:24px}h1{color:#d4af37}
-.card{background:#131c30;border:1px solid #263453;border-radius:16px;padding:18px;margin:14px 0}
-input{width:100%;padding:14px;border-radius:12px;border:1px solid #33477a;background:#0e1628;color:#fff;box-sizing:border-box}
-button{background:#d4af37;border:0;padding:12px 22px;border-radius:12px;font-weight:700;cursor:pointer;margin-top:10px}
-a{color:#7cc4ff}small{color:#9fb2cc}.badge{background:#1d2c4d;padding:2px 10px;border-radius:99px}</style>
-<main><h1>🔎 محرك البحث المؤسسي</h1>
-<p>بحث واسع متوازٍ في فهارس الويب والبحث العلمي والأرشيف وسجلات الشركات، تحقق متقاطع، وبطاقات بيانات منظمة.
-<br><small>Broad parallel search across web, scholarly, archive and company-registry indexes · real cited sources · cross-source validation · structured cards</small>
-<br><small>ملاحظة صادقة: لا يوجد محرك يزحف مباشرة إلى ملايين المواقع عند كل سؤال؛ الفهارس التي نستعلمها تغطي مليارات الصفحات والكيانات، ونحتفظ بأعلى النتائج مرتبة وبدون تكرار. / Honest note: no engine live-crawls millions of sites per query; the indexes we query already cover billions of pages/entities, and we keep the top-ranked deduplicated results.</small></p>
-<div class="card"><input id="q" placeholder="اسأل سؤالاً بحثياً… / Ask a research question…">
-<select id="mode" style="padding:12px;border-radius:12px"><option value="auto">بحث / Research</option><option value="compare">مقارنة A vs B</option><option value="factcheck">تحقق من ادعاء / Fact-check</option><option value="companies">شركات حسب القطاع والدولة / Companies by sector &amp; country</option></select> <button onclick="go()">ابحث / Research</button> <span id="st"></span></div>
-<div id="out"></div></main>
-<script>
-async function go(){const q=document.getElementById('q').value.trim();if(!q)return;
-document.getElementById('st').textContent='…جارٍ البحث من المصادر الحية';
-const r=await fetch('/api/research',{method:'POST',headers:{'Content-Type':'application/json'},
-body:JSON.stringify({question:q,mode:document.getElementById('mode').value})});const d=await r.json();
-document.getElementById('st').textContent='';
-const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-document.getElementById('out').innerHTML='<div class="card"><h2>'+esc(d.question)+'</h2>'+
-'<p><span class="badge">الثقة / Confidence: '+d.confidence+'</span> '+
-'<a href="/api/cards/'+d.id+'.json">JSON</a> · <a href="/api/cards/'+d.id+'.html">HTML</a> · <a href="/api/cards/'+d.id+'.pdf">PDF</a> · <a href="/api/cards/'+d.id+'.docx">Word</a></p>'+(d.charts_svg||'')+
-((d.search_coverage)?'<p><small>فهارس / Indexes: '+esc((d.search_coverage.indexes_queried||[]).join(', '))+' · وُجد / found '+d.search_coverage.results_found+' · احتُفظ / kept '+d.search_coverage.results_kept+'</small></p>':'')+
-'<p>'+esc(d.summary.text)+'</p>'+((d.companies&&d.companies.length)?'<h3>الشركات / Companies</h3><ol>'+d.companies.map(c=>'<li><a href="'+esc(c.url)+'" target="_blank" rel="noopener">'+esc(c.name)+'</a><br><small>'+esc((c.found_via||[]).join(', '))+' · '+esc(c.detail)+'</small></li>').join('')+'</ol>':'')+'<h3>ادعاءات مُتحقق منها / Claims</h3><ol>'+
-d.claims.map(c=>'<li>'+esc(c.text)+'<br><small>'+esc(c.verdict)+' · '+c.confidence+
-' · دعم '+c.support_count+'</small></li>').join('')+'</ol><h3>المصادر / Sources</h3><ol>'+
-d.sources.map(s=>'<li><a href="'+esc(s.url)+'" target="_blank" rel="noopener">'+esc(s.title)+
-'</a> — '+esc(s.publisher)+'</li>').join('')+'</ol></div>';}
-</script></html>"""
+from .ui import DASHBOARD
 
 class Handler(BaseHTTPRequestHandler):
     engine = ResearchEngine()
@@ -74,7 +44,11 @@ class Handler(BaseHTTPRequestHandler):
         if self.path in ("/", "/index.html"): return self._send(200, DASHBOARD, "text/html; charset=utf-8")
         if self.path == "/health":
             return self._send(200, json.dumps({"status": "ok", "version": __version__,
-                "brain": brain_status(),"sources": ["wikipedia","duckduckgo","crossref","openalex","arxiv","semantic_scholar","github","duckduckgo_html","bing_rss","brave_html","common_crawl","internet_archive"],"company_sources": ["gleif","wikidata","sec_edgar","github_orgs"],"cache": cachemod.cache_stats(), "watchers": len(cachemod.list_watchers())}))
+                "brain": brain_status(), "learning": learning.learning_stats(),"sources": ["wikipedia","duckduckgo","crossref","openalex","arxiv","semantic_scholar","github","duckduckgo_html","bing_rss","brave_html","common_crawl","internet_archive"],"company_sources": ["gleif","wikidata","sec_edgar","github_orgs"],"cache": cachemod.cache_stats(), "watchers": len(cachemod.list_watchers())}))
+        if self.path == "/api/brain":
+            st = brain_status()
+            return self._send(200, json.dumps(
+                {**st, "learning": learning.learning_stats()}, ensure_ascii=False))
         if self.path == "/api/usage":
             return self._send(200, json.dumps({"keys": cachemod.usage(),
                                                "cache": cachemod.cache_stats()}, ensure_ascii=False))
@@ -94,7 +68,7 @@ class Handler(BaseHTTPRequestHandler):
                 from .engine import ResearchCard
                 extra = {k: card[k] for k in ("contradictions","timeline","entities","graph",
                          "calibration","comparison","factcheck","source_credibility_avg","hop_entities",
-                         "companies","company_query","search_coverage")
+                         "companies","company_query","search_coverage","strategies_used","learning","brain")
                          if k in card}
                 rc = ResearchCard(card["id"], card["question"], card["language"], card["created_at"],
                                   card["plan"], card["sources"], card["claims"], card["confidence"],
@@ -103,11 +77,21 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, json.dumps(card, ensure_ascii=False, indent=2))
         return self._send(404, json.dumps({"error": "not found"}))
     def do_POST(self):
-        if self.path in ("/api/keys", "/api/watchers", "/api/watchers/run") or \
+        if self.path in ("/api/keys", "/api/watchers", "/api/watchers/run",
+                         "/api/feedback") or \
            self.path.startswith("/api/watchers/"):
             try:
                 n = int(self.headers.get("Content-Length") or 0)
                 d = json.loads(self.rfile.read(n) or b"{}") if n else {}
+                if self.path == "/api/feedback":
+                    vote = int(d.get("vote", 0))
+                    if vote not in (1, -1) or not str(d.get("card_id", "")).strip():
+                        return self._send(400, json.dumps(
+                            {"error": "card_id and vote (+1/-1) required"}))
+                    return self._send(200, json.dumps(
+                        learning.record_feedback(str(d["card_id"]), vote,
+                                                 str(d.get("note", ""))),
+                        ensure_ascii=False))
                 if self.path == "/api/keys":
                     key = cachemod.create_api_key(str(d.get("name","default")))
                     return self._send(201, json.dumps({"api_key": key,
@@ -154,6 +138,6 @@ class Handler(BaseHTTPRequestHandler):
 
 def main():
     port = int(os.environ.get("PORT", "8095"))
-    print(f"Research Engine v{__version__} on http://0.0.0.0:{port}")
+    print(f"ميثاق للبحث Mithaq Research AI v{__version__} on http://0.0.0.0:{port}")
     ThreadingHTTPServer(("0.0.0.0", port), Handler).serve_forever()
 if __name__ == "__main__": main()

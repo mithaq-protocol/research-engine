@@ -1,4 +1,4 @@
-# Autonomous Research Engine v3 — محرك البحث المؤسسي
+# ميثاق للبحث Mithaq Research AI v4 — عقل بحثي متخصص مفتوح المصدر
 
 Multi-step research engine demo built for an institutional-intelligence platform:
 **plan → fetch live public sources → extract claims → cross-source validation →
@@ -8,7 +8,7 @@ structured data card (JSON/HTML) with confidence + full audit trail.**
 ```bash
 python3 -m research_engine.server        # dashboard + API on :8095 (PORT env)
 python3 demo.py "How do autonomous AI agents establish trust before transactions?"
-python3 tests/test_engine.py && python3 tests/test_v2.py && python3 tests/test_v3.py && python3 tests/test_brain.py  # 37 tests
+python3 tests/test_engine.py && python3 tests/test_v2.py && python3 tests/test_v3.py && python3 tests/test_brain.py && python3 tests/test_v4.py  # 43 tests
 ```
 No dependencies (Python stdlib only), no API keys.
 
@@ -47,7 +47,8 @@ Word (.docx, Arabic RTL) export · scheduled topic watchers · API keys
 Arabic support is standard Arabic (MSA) + English.
 
 ## API
-- `GET /` dashboard · `GET /health` · `GET /api/usage`
+- `GET /` dashboard · `GET /health` · `GET /api/brain` (identity + learning) · `GET /api/usage`
+- `POST /api/feedback` `{"card_id":"...","vote":1}` — thumbs up/down teaching the brain
 - `POST /api/research` `{"question":"...","mode":"auto|research|compare|factcheck|companies","per_source":5,"hops":2}`
   (optional `X-API-Key`; set `RESEARCH_REQUIRE_KEY=1` to enforce)
 - `POST /api/keys` `{"name":"..."}` → key shown once
@@ -61,47 +62,54 @@ Arabic support is standard Arabic (MSA) + English.
 publisher,kind,date,authors}], claims[{text,verdict,confidence,support[]}],
 confidence, summary{mode,label,text}, audit_trail[]`
 
-## Research-AI brain layer (specialized prompts + open-weights options)
-Planner / query-expansion / evidence-ranking / citation-bound synthesis
-prompts live in `research_engine/prompts.py`; `research_engine/brain.py`
-routes them to whichever brain is configured via env. LLM answers are
-citation-checked ([n] must match the numbered sources) or the labelled
-extractive fallback is used instead.
+## «ميثاق للبحث Mithaq Research AI» — the named research brain (v4)
 
-### Option A — local open-weights, NO API key (recommended)
-Ollama with Qwen / DeepSeek open weights:
+Our own branded, specialized research AI with its own identity/persona
+prompts (`research_engine/prompts.py`) and a **self-improving loop**
+(`research_engine/learning.py`, SQLite):
+- **Source reliability memory** — per publisher/index, corroborated vs
+  contradicted claims + user feedback; future ranking applies a bounded
+  boost (0.8–1.2), audit-recorded.
+- **Query-strategy memory** — which expansion angles (statistics /
+  companies / criticism / recent / definition) yielded corroborated
+  claims; future expansion orders angles by learned yield.
+- **Feedback** — `POST /api/feedback {"card_id","vote":1|-1}` (thumbs in
+  the dashboard) folds into both memories. `GET /api/brain` shows the
+  identity, active model and learning stats.
+Learning re-orders evidence only; it never invents or suppresses sources.
+
+### Open-source only — no proprietary provider
+The brain runs **open-weights models (Qwen / DeepSeek)** on open-source
+local runtimes. No API key, no cloud account, and proprietary providers
+are deliberately not wired in (any other `RESEARCH_BRAIN_PROVIDER` value
+falls back to the labelled extractive brain).
+
+Ollama:
 ```bash
-# install Ollama from ollama.com, then:
 ollama pull qwen3:8b          # or deepseek-r1:8b, qwen3:14b on bigger RAM
 ollama serve                  # http://127.0.0.1:11434
 RESEARCH_BRAIN_PROVIDER=ollama OLLAMA_MODEL=qwen3:8b \
   python3 -m research_engine.server
 ```
-llama.cpp with a Qwen/DeepSeek GGUF:
+llama.cpp:
 ```bash
-llama-server -m qwen3-14b-q4_k_m.gguf --port 8080   # OpenAI-compatible API
+llama-server -m qwen3-14b-q4_k_m.gguf --port 8080
 RESEARCH_BRAIN_PROVIDER=llamacpp LLAMACPP_URL=http://127.0.0.1:8080 \
   python3 -m research_engine.server
 ```
-Weights are downloaded from the model publishers (Qwen/DeepSeek on
-Hugging Face/Ollama registry); check each model's license for your use.
+Check each model's license for your use. `GET /health` and `GET /api/brain`
+report the active model (never keys — there are none).
 
-### Option B — hosted brains (env only, never commit keys)
-| Provider | Env |
-|---|---|
-| Databricks AI Gateway | `DATABRICKS_HOST=https://<ws>.databricks.com` `DATABRICKS_TOKEN=...` `DATABRICKS_MODEL=system.ai.qwen3-next-80b-a3b-instruct` |
-| Gemini | `GEMINI_API_KEY=...` `GEMINI_MODEL=gemini-3.5-flash` |
-| OpenAI-compatible | `RESEARCH_BRAIN_URL=https://.../v1` `RESEARCH_BRAIN_KEY=...` `RESEARCH_BRAIN_MODEL=...` |
+### No local model configured
+The same branded brain runs extractive synthesis: direct answer + key
+findings from validated claims with [n] citations, contradictions and
+gaps, labelled `mode: "extractive"`. Nothing is invented. The learning
+loop still runs in extractive mode.
 
-Auto-detection: ollama (if `OLLAMA_HOST`/`OLLAMA_MODEL` set) → llamacpp
-(if `LLAMACPP_URL` set) → databricks → gemini → openai-compatible.
-`RESEARCH_BRAIN_PROVIDER` forces one. `GET /health` reports the active
-brain (provider + model, never keys).
-
-### No brain configured
-Strong extractive synthesis runs instead: direct answer + key findings from
-validated claims with [n] citations, contradictions and gaps, labelled
-`mode: "extractive"` in every card. Nothing is invented.
+### Premium design (v4)
+Material 3 dark emerald + gold dashboard, Arabic RTL, mobile-first:
+brand mark, mode chips, brain learning stats, confidence ring, beautiful
+claim/source cards, feedback buttons. HTML card export shares the design.
 
 ## Honesty
 Confidence is a heuristic cross-source validation score, not a guarantee of truth.

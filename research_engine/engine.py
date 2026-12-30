@@ -1,4 +1,4 @@
-"""Orchestrator v3: plan (MSA Arabic/English) -> broad parallel search across
+"""Orchestrator v4 — «ميثاق للبحث Mithaq Research AI»: plan (MSA Arabic/English) -> broad parallel search across
 web + scholarly + archive + company indexes (cached) -> dedupe/rank ->
 claims -> contradictions/credibility/timeline/entities/graph -> card.
 Modes: research | compare | factcheck | companies (sector/country)."""
@@ -14,6 +14,7 @@ from .brain import summarize, expand_queries, rank_evidence, brain_status
 from .analysis import (credibility, detect_contradictions, extract_timeline,
                        extract_entities, build_graph, calibrate, factcheck_verdict)
 from . import cache as cachemod
+from . import learning
 
 ALL_FETCHERS = {**FETCHERS, **WEB_FETCHERS}
 COVERAGE_NOTE = ("No search engine live-crawls millions of sites per query. "
@@ -40,42 +41,60 @@ class ResearchCard:
         d.update(self.extra); return d
     def to_json(self): return json.dumps(self.to_dict(), ensure_ascii=False, indent=2)
     def to_html(self):
-        from .visuals import card_svg_charts
+        from .visuals import card_svg_charts, CARD_CSS
         e = html.escape; d = self.to_dict()
-        src = "".join(f'<li>[{i+1}] <a href="{e(s["url"])}">{e(s["title"])}</a> '
-                      f'— {e(s["publisher"])} {e(s.get("date",""))} '
-                      f'via {e(s.get("index",""))} · rank {s.get("score","")} · '
-                      f'credibility {(s.get("credibility") or {}).get("score","")}'
-                      f'<br><small>{e(s["snippet"][:300])}</small></li>'
-                      for i, s in enumerate(self.sources))
-        cl = "".join(f'<li>{e(c["text"])}<br><small>{e(c["verdict"])} · {c["confidence"]} · '
-                     f'support {c["support_count"]} · <a href="{e(c["source_url"])}">source</a></small></li>'
-                     for c in self.claims)
-        comp = "".join(f'<li><a href="{e(c["url"])}">{e(c["name"])}</a> '
-                       f'<small>via {e(", ".join(c["found_via"]))} · {e(c["detail"][:200])}</small></li>'
+        src = "".join(
+            f'<li class="src"><span class="num">{i+1}</span><div>'
+            f'<a href="{e(s["url"])}">{e(s["title"])}</a>'
+            f'<div class="meta">{e(s["publisher"])} · {e(s.get("date",""))} · '
+            f'{e(s.get("index",""))} · rank {s.get("score","")} · credibility '
+            f'{(s.get("credibility") or {}).get("score","")}</div>'
+            f'<p>{e(s["snippet"][:300])}</p></div></li>'
+            for i, s in enumerate(self.sources))
+        cl = "".join(
+            f'<li class="claim"><p>{e(c["text"])}</p><div class="meta">'
+            f'<span class="chip {e(c["verdict"])}">{e(c["verdict"])}</span> '
+            f'{c["confidence"]} · support {c["support_count"]} · '
+            f'<a href="{e(c["source_url"])}">source</a></div></li>'
+            for c in self.claims)
+        comp = "".join(f'<li class="claim"><a href="{e(c["url"])}">{e(c["name"])}</a> '
+                       f'<div class="meta">via {e(", ".join(c["found_via"]))} · '
+                       f'{e(c["detail"][:200])}</div></li>'
                        for c in d.get("companies", []))
         contra = "".join(f'<li>claims {k["claim_a"]+1} vs {k["claim_b"]+1}: '
                          f'{e(", ".join(k["reasons"]))} ({e(k["severity"])})</li>'
                          for k in d.get("contradictions", []))
-        tl = "".join(f'<li>{e(t["date"])} — {e(t["event"])}</li>' for t in d.get("timeline", [])[:15])
+        tl = "".join(f'<li>{e(t["date"])} — {e(t["event"])}</li>'
+                     for t in d.get("timeline", [])[:15])
         cov = d.get("search_coverage", {})
         rtl = 'dir="rtl" lang="ar"' if self.language == "ar" else 'lang="en"'
+        pct = round(float(self.confidence or 0) * 100)
         return (f'<!DOCTYPE html><html {rtl}><meta charset="utf-8">'
-                f'<title>Research Card — {e(self.question[:60])}</title>'
-                f'<body style="font-family:system-ui;max-width:900px;margin:2rem auto;padding:0 1rem">'
-                f'<h1>{e(self.question)}</h1><p>Mode: {e(self.mode)} · Confidence: '
-                f'<b>{self.confidence}</b> · {e(self.created_at)}</p>'
-                f'<p><small>Indexes queried: {e(", ".join(cov.get("indexes_queried", [])))} · '
-                f'results found {cov.get("results_found", 0)} · kept {cov.get("results_kept", 0)}'
-                f'<br>{e(COVERAGE_NOTE)}</small></p>'
+                f'<meta name="viewport" content="width=device-width,initial-scale=1">'
+                f'<title>ميثاق للبحث — {e(self.question[:60])}</title>'
+                f'<style>{CARD_CSS}</style><body><main>'
+                f'<header class="brand"><div class="mark">م</div><div>'
+                f'<div class="bname">ميثاق للبحث</div>'
+                f'<div class="bsub">Mithaq Research AI · بطاقة بحث موثقة بالمصادر</div>'
+                f'</div></header>'
+                f'<section class="hero"><h1>{e(self.question)}</h1>'
+                f'<div class="ring" style="--p:{pct}"><span>{pct}%</span></div>'
+                f'<div class="meta">{e(self.mode)} · {e(self.created_at)} · '
+                f'indexes {e(", ".join(cov.get("indexes_queried", [])))} · '
+                f'found {cov.get("results_found", 0)} · kept {cov.get("results_kept", 0)}'
+                f'<br>{e(COVERAGE_NOTE)}</div></section>'
                 f'{card_svg_charts(d)}'
-                f'<h2>Summary</h2><p>{e(self.summary.get("text",""))}</p>'
-                f'<p><small>{e(self.summary.get("label",""))}</small></p>'
-                + (f'<h2>Companies</h2><ol>{comp}</ol>' if comp else "")
-                + f'<h2>Validated claims</h2><ol>{cl}</ol>'
-                + (f'<h2>Contradictions</h2><ul>{contra}</ul>' if contra else "")
-                + (f'<h2>Timeline</h2><ul>{tl}</ul>' if tl else "")
-                + f'<h2>Sources</h2><ol>{src}</ol></body></html>')
+                f'<section class="card gold"><h2>الخلاصة · Summary</h2>'
+                f'<p class="summary">{e(self.summary.get("text",""))}</p>'
+                f'<div class="meta">{e(self.summary.get("label",""))}</div></section>'
+                + (f'<section class="card"><h2>الشركات · Companies</h2><ol class="plain">{comp}</ol></section>' if comp else "")
+                + f'<section class="card"><h2>ادعاءات مُتحقق منها · Validated claims</h2><ol class="plain">{cl}</ol></section>'
+                + (f'<section class="card"><h2>تناقضات · Contradictions</h2><ul>{contra}</ul></section>' if contra else "")
+                + (f'<section class="card"><h2>الخط الزمني · Timeline</h2><ul>{tl}</ul></section>' if tl else "")
+                + f'<section class="card"><h2>المصادر · Sources</h2><ol class="plain">{src}</ol></section>'
+                f'<footer>ميثاق للبحث Mithaq Research AI — عقل مفتوح المصدر، '
+                f'يتعلم من كل بطاقة ولا يخترع مصدراً.</footer>'
+                f'</main></body></html>')
 
 class ResearchEngine:
     def __init__(self, fetchers=None, use_cache=True):
@@ -193,6 +212,7 @@ class ResearchEngine:
                 sources.extend(self._fetch(name, p["language"], 3, audit))
         found_total = sum(a.get("found", 0) for a in audit if a.get("step") == "fetch")
         sources = rank_sources(q, dedupe_sources(sources))[:60]
+        audit.append(learning.apply_source_memory(sources))
         audit.append(rank_evidence(q, sources))
         sources = sources[:60]
         claims = validate_claims(extract_claims(sources, limit=16), sources)
@@ -234,6 +254,8 @@ class ResearchEngine:
                      "results_found": found_total,
                      "results_kept": len(sources),
                      "note": COVERAGE_NOTE},
+                 "strategies_used": expand_event.get("strategies_used", []),
+                 "learning": learning.learning_stats(),
                  "source_credibility_avg": round(
                      sum(s["credibility"]["score"] for s in src_dicts)/len(src_dicts),3)
                      if src_dicts else 0}
@@ -252,6 +274,12 @@ class ResearchEngine:
         if mode == "factcheck":
             extra["factcheck"] = factcheck_verdict(q, claims, contradictions)
         cid = hashlib.sha256((q + str(time.time())).encode()).hexdigest()[:12]
+        extra["id"] = cid
+        audit.append(learning.record_card(
+            {"id": cid, "sources": src_dicts, "claims": claims,
+             "contradictions": contradictions, "confidence": calib["calibrated"],
+             "strategies_used": expand_event.get("strategies_used", [])}))
+        extra["learning"] = learning.learning_stats()
         return ResearchCard(cid, q, p["language"],
                             time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
                             p, src_dicts, claims, calib["calibrated"], summary, audit,

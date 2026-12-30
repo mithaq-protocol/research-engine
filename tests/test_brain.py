@@ -1,8 +1,7 @@
 import os, sys
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 for var in list(os.environ):
-    if var.startswith(("RESEARCH_BRAIN", "OLLAMA", "LLAMACPP", "DATABRICKS",
-                       "GEMINI", "OPENAI")):
+    if var.startswith(("RESEARCH_BRAIN", "OLLAMA", "LLAMACPP")):
         del os.environ[var]
 from research_engine import brain
 from research_engine.sources import Source
@@ -24,8 +23,7 @@ def claims():
 
 def set_env(**kw):
     for var in list(os.environ):
-        if var.startswith(("RESEARCH_BRAIN", "OLLAMA", "LLAMACPP", "DATABRICKS",
-                           "GEMINI", "OPENAI")):
+        if var.startswith(("RESEARCH_BRAIN", "OLLAMA", "LLAMACPP")):
             del os.environ[var]
     os.environ.update(kw)
 
@@ -35,13 +33,14 @@ def test_no_brain_extractive_labelled():
     out = brain.synthesize("How do agents establish trust?", claims(), srcs(), [])
     assert out["mode"] == "extractive" and "[1]" in out["text"]
     assert "no language model" in out["text"]
+    assert "ميثاق للبحث" in out["label"]
     queries, event = brain.expand_queries("agent trust", {"keywords": ["agent", "trust"]})
-    assert queries and event["fallback"] == "heuristic"
+    assert queries and event["fallback"] == "learned_heuristic"
 
 def test_ollama_local_no_key():
     set_env(RESEARCH_BRAIN_PROVIDER="ollama", OLLAMA_MODEL="qwen3:8b")
     cfg = brain.brain_config()
-    assert cfg["url"] == "http://127.0.0.1:11434/api/chat" and cfg["key"] == ""
+    assert cfg["url"] == "http://127.0.0.1:11434/api/chat" 
     seen = {}
     def transport(url, headers, payload, timeout):
         seen.update(url=url, payload=payload, headers=headers)
@@ -54,33 +53,29 @@ def test_ollama_local_no_key():
     assert "Authorization" not in seen["headers"]
     assert brain.brain_status()["local_open_weights"] is True
 
-def test_llamacpp_openai_compatible():
+def test_llamacpp_local_runtime():
     set_env(RESEARCH_BRAIN_PROVIDER="llamacpp",
             LLAMACPP_URL="http://127.0.0.1:8080", LLAMACPP_MODEL="qwen3-14b-q4")
     cfg = brain.brain_config()
-    assert cfg["url"].endswith("/v1/chat/completions") and cfg["key"] == ""
+    assert cfg["url"].endswith("/v1/chat/completions") 
     def transport(url, headers, payload, timeout):
         return {"choices": [{"message": {"content": "Trust is verified [2]."}}]}
     out = brain.synthesize("q?", claims(), srcs(), [], transport=transport)
     assert out["mode"] == "llm" and out["provider"] == "llamacpp"
 
-def test_databricks_and_gemini_config():
-    set_env(DATABRICKS_HOST="ws.databricks.com", DATABRICKS_TOKEN="tok",
-            DATABRICKS_MODEL="databricks-qwen3-next-80b-a3b-instruct")
-    cfg = brain.brain_config()
-    assert cfg["provider"] == "databricks"
-    assert cfg["url"] == ("https://ws.databricks.com/ai-gateway/mlflow/v1"
-                          "/chat/completions")
-    assert cfg["model"] == "system.ai.qwen3-next-80b-a3b-instruct"
-    set_env(GEMINI_API_KEY="k")
-    cfg = brain.brain_config()
-    assert cfg["provider"] == "gemini" and "generateContent" in cfg["url"]
-    seen = {}
-    def transport(url, headers, payload, timeout):
-        seen.update(headers=headers)
-        return {"candidates": [{"content": {"parts": [{"text": "Answer [1]."}]}}]}
-    out = brain.synthesize("q?", claims(), srcs(), [], transport=transport)
-    assert out["mode"] == "llm" and seen["headers"]["x-goog-api-key"] == "k"
+def test_open_source_only_no_proprietary():
+    # proprietary providers are deliberately unsupported
+    for provider in ("databricks", "gemini", "openai", "anthropic"):
+        set_env(RESEARCH_BRAIN_PROVIDER=provider)
+        assert brain.brain_config()["provider"] == "", provider
+        assert brain.brain_status()["mode"] == "extractive"
+    st = brain.brain_status()
+    assert st["brain"]["name_ar"] == "ميثاق للبحث"
+    assert st["brain"]["name_en"] == "Mithaq Research AI"
+    assert st["brain"]["open_source_only"] is True
+    set_env(OLLAMA_MODEL="deepseek-r1:8b")
+    assert brain.brain_config()["provider"] == "ollama"
+    assert "ميثاق للبحث" in brain.brain_status()["label"]
 
 def test_bad_citations_fall_back():
     set_env(RESEARCH_BRAIN_PROVIDER="ollama")
