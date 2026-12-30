@@ -1,0 +1,23 @@
+name: unzip
+on: [push, workflow_dispatch]
+permissions:
+  contents: write
+jobs:
+  unzip:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unzip archive
+        run: |
+          if [ ! -f research-engine.zip ]; then echo "no zip"; exit 0; fi
+          mkdir -p /tmp/unz
+          unzip -o research-engine.zip -d /tmp/unz
+          shopt -s dotglob nullglob
+          entries=(/tmp/unz/*)
+          if [ ${#entries[@]} -eq 1 ] && [ -d "${entries[0]}" ]; then cp -a "${entries[0]}"/. .; else cp -a /tmp/unz/. .; fi
+          rm -f research-engine.zip
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "Unzip research-engine" || exit 0
+          git push
